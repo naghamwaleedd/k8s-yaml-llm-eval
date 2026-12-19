@@ -1,0 +1,53 @@
+# Experiment configuration. Every value can be inspected in the report appendix.
+# Environment overrides: K8SLLM_BUCKET (S3 bucket), AWS_REGION.
+region: eu-north-1
+bucket: null            # set via K8SLLM_BUCKET (written to /etc/k8sllm.env by the CloudFormation user data)
+
+dataset:
+  library: Kubernetes   # CloudEval-YAML also has Envoy and Istio; we use the Kubernetes problems only
+  question_type: original
+  split_seed: 489
+  test_fraction: 0.30   # stratified by resource kind; the retrieval index only ever sees the train part
+  max_test_problems: 60 # cap so the full grid finishes in a few hours; set null for all oracle-valid test problems
+
+# Run `python scripts/list_models.py` to see which model IDs your account can call in this Region.
+models:
+  - name: nova-lite
+    model_id: eu.amazon.nova-lite-v1:0
+  - name: nova-pro
+    model_id: eu.amazon.nova-pro-v1:0
+  # - name: claude-haiku       # first-time Anthropic use on Bedrock needs the use-case form in the console
+  #   model_id: eu.anthropic.claude-haiku-4-5-20251001-v1:0
+
+embedding_model_id: amazon.titan-embed-text-v2:0
+embedding_dimensions: 512
+
+generation:
+  temperature: 0.0
+  max_tokens: 2048
+  workers: 8
+
+# Baseline = zero-shot with the upstream CloudEval-YAML prompt.
+# Proposed = retrieval of similar solved examples (rag) and/or a validation-and-repair loop (loop).
+configs:
+  - baseline
+  - rag
+  - loop
+  - rag_loop
+
+rag:
+  k: 3
+
+loop:
+  max_iterations: 3     # maximum repair rounds after the first attempt
+
+evaluation:
+  clusters: 4           # parallel kind clusters on the runner instance
+  unit_test_timeout_s: 180
+  repeats: 1            # use 3 for mean +/- std if time and budget allow
+
+# USD per 1,000 tokens. Fill these from the Bedrock pricing page for your Region
+# so the cost column of the results table is computed; leave null to report tokens only.
+pricing_usd_per_1k_tokens:
+  nova-lite: {input: null, output: null}
+  nova-pro: {input: null, output: null}

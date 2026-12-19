@@ -1,0 +1,668 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  CS489 Phase 2 - LLM Kubernetes YAML generation benchmark on AWS.
+  VPC (2 AZs, public + private subnets, NAT, S3 gateway endpoint), private S3 bucket (raw/processed/results),
+  EC2 experiment runner (Docker + kind), Auto Scaling web tier behind an Application Load Balancer,
+  least-privilege IAM roles, CloudWatch Logs/dashboard/alarms, and a Lambda that summarises result files.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: k8s-llm-eval
+    AllowedPattern: "[a-z0-9-]{3,20}"
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Amazon Linux 2023 (resolved at deploy time)
+  WebInstanceType:
+    Type: String
+    Default: t3.medium
+  RunnerInstanceType:
+    Type: String
+    Default: m5.2xlarge
+    Description: 8 vCPU / 32 GiB - runs 4 kind clusters in parallel
+  RunnerVolumeGiB:
+    Type: Number
+    Default: 100
+  KeyName:
+    Type: String
+    Default: ""
+    Description: Optional EC2 key pair name (shown as evidence; access is via SSM Session Manager, SSH is not opened)
+  AllowedHttpCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Who may reach the load balancer on port 80 (restrict to your network for the demo if you can)
+  AsgMinSize:
+    Type: Number
+    Default: 2
+  AsgMaxSize:
+    Type: Number
+    Default: 4
+  ScaleRequestsPerTarget:
+    Type: Number
+    Default: 60
+    Description: Target ALB requests per instance per minute for scale-out
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional e-mail for alarm notifications
+  CodeKey:
+    Type: String
+    Default: code/app.tgz
+
+Conditions:
+  HasKey: !Not [!Equals [!Ref KeyName, ""]]
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Mappings:
+  Cidr:
+    Vpc: {Block: 10.0.0.0/16}
+    Public1: {Block: 10.0.0.0/24}
+    Private1: {Block: 10.0.1.0/24}
+    Public2: {Block: 10.0.2.0/24}
+    Private2: {Block: 10.0.3.0/24}
+
+Resources:
+  # ------------------------------------------------------------------ Network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !FindInMap [Cidr, Vpc, Block]
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-vpc"}]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-igw"}]
+  IgwAttach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway}
+
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !FindInMap [Cidr, Public1, Block]
+      MapPublicIpOnLaunch: false
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-public-1"}]
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !FindInMap [Cidr, Public2, Block]
+      MapPublicIpOnLaunch: false
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-public-2"}]
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !FindInMap [Cidr, Private1, Block]
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-private-1"}]
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !FindInMap [Cidr, Private2, Block]
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-private-2"}]
+
+  NatEip:
+    Type: AWS::EC2::EIP
+    DependsOn: IgwAttach
+    Properties: {Domain: vpc}
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnet1
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-nat"}]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-public-rt"}]
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  PublicRta1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnet1, RouteTableId: !Ref PublicRouteTable}
+  PublicRta2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnet2, RouteTableId: !Ref PublicRouteTable}
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-private-rt"}]
+  PrivateDefaultRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+  PrivateRta1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PrivateSubnet1, RouteTableId: !Ref PrivateRouteTable}
+  PrivateRta2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PrivateSubnet2, RouteTableId: !Ref PrivateRouteTable}
+
+  # S3 traffic from private subnets stays on the AWS network (free gateway endpoint, no NAT data charge).
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref PrivateRouteTable]
+
+  # ------------------------------------------------------------------ Security groups
+  AlbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB - HTTP from the allowed CIDR, egress only to the web tier
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref AllowedHttpCidr, Description: HTTP}
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 8000, ToPort: 8000, DestinationSecurityGroupId: !Ref WebSg, Description: To web tier}
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-alb-sg"}]
+  WebSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web tier - port 8000 only from the ALB; egress 80/443 (via NAT) only
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: "HTTPS (Bedrock, S3, GitHub)"}
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP (package mirrors)}
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-web-sg"}]
+  WebFromAlb:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref WebSg
+      IpProtocol: tcp
+      FromPort: 8000
+      ToPort: 8000
+      SourceSecurityGroupId: !Ref AlbSg
+      Description: App port from ALB only
+  RunnerSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Experiment runner - no inbound rules (SSM Session Manager access); egress 80/443 only
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS}
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP}
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-runner-sg"}]
+
+  # ------------------------------------------------------------------ Storage
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: SummarizeInvokePermission
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${ProjectName}-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      VersioningConfiguration: {Status: Enabled}   # results are never silently overwritten (reproducibility)
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration: {NoncurrentDays: 30}
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 7}
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: "s3:ObjectCreated:*"
+            Function: !GetAtt SummarizeFunction.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - {Name: prefix, Value: results/runs/}
+                  - {Name: suffix, Value: .jsonl}
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  # ------------------------------------------------------------------ IAM (instance profiles, no access keys)
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Policies:
+        - PolicyName: web-least-privilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadCodeAndProcessedData
+                Effect: Allow
+                Action: "s3:GetObject"
+                Resource: [!Sub "${DataBucket.Arn}/code/*", !Sub "${DataBucket.Arn}/processed/*"]
+              - Sid: BedrockInvoke
+                Effect: Allow
+                Action: "bedrock:InvokeModel"
+                Resource: ["arn:aws:bedrock:*::foundation-model/*", !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"]
+              - Sid: CustomMetricsOnly
+                Effect: Allow
+                Action: "cloudwatch:PutMetricData"
+                Resource: "*"
+                Condition: {StringEquals: {"cloudwatch:namespace": K8sLLM}}
+  WebProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref WebRole]}
+
+  RunnerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Policies:
+        - PolicyName: runner-least-privilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListBucket
+                Effect: Allow
+                Action: "s3:ListBucket"
+                Resource: !GetAtt DataBucket.Arn
+              - Sid: ReadWriteExperimentData
+                Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject"]
+                Resource: [!Sub "${DataBucket.Arn}/raw/*", !Sub "${DataBucket.Arn}/processed/*", !Sub "${DataBucket.Arn}/results/*"]
+              - Sid: ReadCode
+                Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${DataBucket.Arn}/code/*"
+              - Sid: BedrockInvoke
+                Effect: Allow
+                Action: "bedrock:InvokeModel"
+                Resource: ["arn:aws:bedrock:*::foundation-model/*", !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"]
+              - Sid: CustomMetricsOnly
+                Effect: Allow
+                Action: "cloudwatch:PutMetricData"
+                Resource: "*"
+                Condition: {StringEquals: {"cloudwatch:namespace": K8sLLM}}
+  RunnerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref RunnerRole]}
+
+  # ------------------------------------------------------------------ CloudWatch Logs
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /k8sllm/app, RetentionInDays: 14}
+  RunnerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /k8sllm/runner, RetentionInDays: 14}
+
+  # ------------------------------------------------------------------ Experiment runner (EC2)
+  RunnerInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref RunnerInstanceType
+      KeyName: !If [HasKey, !Ref KeyName, !Ref "AWS::NoValue"]
+      SubnetId: !Ref PrivateSubnet1
+      SecurityGroupIds: [!Ref RunnerSg]
+      IamInstanceProfile: !Ref RunnerProfile
+      MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled}
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: {VolumeSize: !Ref RunnerVolumeGiB, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+      Tags:
+        - {Key: Name, Value: !Sub "${ProjectName}-runner"}
+        - {Key: Role, Value: experiment-runner}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          exec > >(tee /var/log/user-data.log) 2>&1
+          dnf install -y python3.11 python3.11-pip tar gzip git docker amazon-cloudwatch-agent
+          systemctl enable --now docker
+          cat > /etc/k8sllm.env <<'ENVEOF'
+          K8SLLM_BUCKET=${DataBucket}
+          AWS_REGION=${AWS::Region}
+          K8SLLM_WORK_DIR=/opt/k8sllm-work
+          CLOUDEVAL_DIR=/opt/CloudEval-YAML
+          ENVEOF
+          KUBECTL=v1.30.4; KIND=v0.23.0; KUBECONFORM=v0.6.7
+          curl -fsSL -o /usr/local/bin/kubectl https://dl.k8s.io/release/$KUBECTL/bin/linux/amd64/kubectl
+          curl -fsSL -o /usr/local/bin/kind https://github.com/kubernetes-sigs/kind/releases/download/$KIND/kind-linux-amd64
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM/kubeconform-linux-amd64.tar.gz | tar xz -C /usr/local/bin kubeconform
+          chmod +x /usr/local/bin/kubectl /usr/local/bin/kind /usr/local/bin/kubeconform
+          mkdir -p /opt/k8sllm /opt/k8sllm-work /var/cache/kubeconform /var/log/k8sllm
+          git clone --depth 1 https://github.com/alibaba/CloudEval-YAML /opt/CloudEval-YAML
+          until aws s3 cp s3://${DataBucket}/${CodeKey} /tmp/app.tgz; do echo "waiting for code upload"; sleep 20; done
+          tar xzf /tmp/app.tgz -C /opt/k8sllm
+          python3.11 -m venv /opt/k8sllm/venv
+          /opt/k8sllm/venv/bin/pip install -r /opt/k8sllm/requirements.txt pyyaml deepdiff
+          cat > /etc/profile.d/k8sllm.sh <<'PROFEOF'
+          set -a; . /etc/k8sllm.env; set +a
+          export PYTHONPATH=/opt/k8sllm/src
+          export PATH=/opt/k8sllm/venv/bin:$PATH
+          PROFEOF
+          cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWEOF'
+          {"agent": {"metrics_collection_interval": 60},
+           "logs": {"logs_collected": {"files": {"collect_list": [
+             {"file_path": "/var/log/user-data.log", "log_group_name": "/k8sllm/runner", "log_stream_name": "{instance_id}-userdata"},
+             {"file_path": "/var/log/k8sllm/runner.log", "log_group_name": "/k8sllm/runner", "log_stream_name": "{instance_id}-experiments"}]}}},
+           "metrics": {"namespace": "K8sLLM/Host",
+             "metrics_collected": {"mem": {"measurement": ["mem_used_percent"]},
+                                   "disk": {"measurement": ["used_percent"], "resources": ["/"]}}}}
+          CWEOF
+          /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+          echo "runner ready" > /var/log/k8sllm/runner.log
+
+  # ------------------------------------------------------------------ Web tier: ALB + Auto Scaling
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      SecurityGroups: [!Ref AlbSg]
+      Subnets: [!Ref PublicSubnet1, !Ref PublicSubnet2]
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-alb"}]
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      Protocol: HTTP
+      Port: 8000
+      TargetType: instance
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes: [{Key: deregistration_delay.timeout_seconds, Value: "30"}]
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 80
+      Protocol: HTTP
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref WebTargetGroup}]
+
+  WebLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub "${ProjectName}-web-lt"
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmiId
+        InstanceType: !Ref WebInstanceType
+        KeyName: !If [HasKey, !Ref KeyName, !Ref "AWS::NoValue"]
+        IamInstanceProfile: {Arn: !GetAtt WebProfile.Arn}
+        SecurityGroupIds: [!Ref WebSg]
+        MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        Monitoring: {Enabled: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: !Sub "${ProjectName}-web"}, {Key: Role, Value: web}]
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            exec > >(tee /var/log/user-data.log) 2>&1
+            dnf install -y python3.11 python3.11-pip tar gzip amazon-cloudwatch-agent
+            useradd -r -m k8sllm
+            cat > /etc/k8sllm.env <<'ENVEOF'
+            K8SLLM_BUCKET=${DataBucket}
+            AWS_REGION=${AWS::Region}
+            ENVEOF
+            curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C /usr/local/bin kubeconform
+            mkdir -p /opt/k8sllm /var/cache/kubeconform /var/log/k8sllm
+            until aws s3 cp s3://${DataBucket}/${CodeKey} /tmp/app.tgz; do echo "waiting for code upload"; sleep 20; done
+            tar xzf /tmp/app.tgz -C /opt/k8sllm
+            python3.11 -m venv /opt/k8sllm/venv
+            /opt/k8sllm/venv/bin/pip install -r /opt/k8sllm/requirements.txt
+            chown -R k8sllm:k8sllm /var/cache/kubeconform /var/log/k8sllm
+            cat > /etc/systemd/system/k8sllm.service <<'UNITEOF'
+            [Unit]
+            Description=K8s YAML generation service
+            After=network-online.target
+            [Service]
+            User=k8sllm
+            EnvironmentFile=/etc/k8sllm.env
+            Environment=PYTHONPATH=/opt/k8sllm/src
+            WorkingDirectory=/opt/k8sllm
+            ExecStart=/opt/k8sllm/venv/bin/uvicorn k8sllm.server:app --host 0.0.0.0 --port 8000
+            Restart=always
+            [Install]
+            WantedBy=multi-user.target
+            UNITEOF
+            cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWEOF'
+            {"agent": {"metrics_collection_interval": 60},
+             "logs": {"logs_collected": {"files": {"collect_list": [
+               {"file_path": "/var/log/k8sllm/app.log", "log_group_name": "/k8sllm/app", "log_stream_name": "{instance_id}"},
+               {"file_path": "/var/log/user-data.log", "log_group_name": "/k8sllm/app", "log_stream_name": "{instance_id}-userdata"}]}}},
+             "metrics": {"namespace": "K8sLLM/Host",
+               "append_dimensions": {"AutoScalingGroupName": "${!aws:AutoScalingGroupName}"},
+               "metrics_collected": {"mem": {"measurement": ["mem_used_percent"]}}}}
+            CWEOF
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+            systemctl daemon-reload
+            systemctl enable --now k8sllm
+
+  WebAsg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: !Sub "${ProjectName}-web-asg"
+      MinSize: !Ref AsgMinSize
+      MaxSize: !Ref AsgMaxSize
+      DesiredCapacity: !Ref AsgMinSize
+      VPCZoneIdentifier: [!Ref PrivateSubnet1, !Ref PrivateSubnet2]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WebLaunchTemplate
+        Version: !GetAtt WebLaunchTemplate.LatestVersionNumber
+      TargetGroupARNs: [!Ref WebTargetGroup]
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 600
+      MetricsCollection: [{Granularity: 1Minute}]
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-web", PropagateAtLaunch: true}]
+  ScaleOnRequests:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WebAsg
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ALBRequestCountPerTarget
+          ResourceLabel: !Sub "${Alb.LoadBalancerFullName}/${WebTargetGroup.TargetGroupFullName}"
+        TargetValue: !Ref ScaleRequestsPerTarget
+  ScaleOnCpu:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WebAsg
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification: {PredefinedMetricType: ASGAverageCPUUtilization}
+        TargetValue: 50
+
+  # ------------------------------------------------------------------ Lambda: summarise each result file
+  SummarizeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: summarize-s3
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "s3:GetObject", Resource: !Sub "arn:aws:s3:::${ProjectName}-${AWS::AccountId}-${AWS::Region}/results/runs/*"}
+              - {Effect: Allow, Action: "s3:PutObject", Resource: !Sub "arn:aws:s3:::${ProjectName}-${AWS::AccountId}-${AWS::Region}/results/summaries/*"}
+  SummarizeFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: SummarizeLogGroup
+    Properties:
+      FunctionName: !Sub "${ProjectName}-summarize-results"
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt SummarizeRole.Arn
+      Timeout: 60
+      MemorySize: 256
+      Code:
+        ZipFile: |
+          import json, urllib.parse
+          import boto3
+          s3 = boto3.client("s3")
+
+          def handler(event, context):
+              out = []
+              for rec in event["Records"]:
+                  bucket = rec["s3"]["bucket"]["name"]
+                  key = urllib.parse.unquote_plus(rec["s3"]["object"]["key"])
+                  body = s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode()
+                  rows = [json.loads(l) for l in body.splitlines() if l.strip()]
+                  n = len(rows)
+                  if not n:
+                      continue
+                  mean = lambda f: sum(float(r.get(f) or 0) for r in rows) / n
+                  by_kind = {}
+                  for r in rows:
+                      k = by_kind.setdefault(r["kind"], [0, 0])
+                      k[0] += 1
+                      k[1] += 1 if r["unit_test_pass"] else 0
+                  summary = {
+                      "source": key, "model": rows[0]["model"], "config": rows[0]["config"], "n": n,
+                      "unit_test_pass_rate": mean("unit_test_pass"), "kv_wildcard": mean("kv_wildcard"),
+                      "schema_valid_rate": mean("schema_valid"), "mean_calls": mean("calls"),
+                      "mean_latency_s": mean("gen_latency_s"),
+                      "pass_by_kind": {k: v[1] / v[0] for k, v in sorted(by_kind.items())},
+                  }
+                  name = key.rsplit("/", 1)[-1].replace(".jsonl", ".json")
+                  s3.put_object(Bucket=bucket, Key="results/summaries/" + name,
+                                Body=json.dumps(summary, indent=2).encode())
+                  print(json.dumps({"summarised": key, "n": n, "pass": summary["unit_test_pass_rate"]}))
+                  out.append(key)
+              return {"summarised": out}
+  SummarizeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ProjectName}-summarize-results"
+      RetentionInDays: 14
+  SummarizeInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SummarizeFunction
+      Action: "lambda:InvokeFunction"
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref "AWS::AccountId"
+      SourceArn: !Sub "arn:aws:s3:::${ProjectName}-${AWS::AccountId}-${AWS::Region}"
+
+  # ------------------------------------------------------------------ Monitoring
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties: {TopicName: !Sub "${ProjectName}-alarms"}
+  AlarmSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties: {TopicArn: !Ref AlarmTopic, Protocol: email, Endpoint: !Ref AlarmEmail}
+
+  HighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-web-high-cpu"
+      AlarmDescription: Average web-tier CPU above 70% for 2 consecutive minutes
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions: [{Name: AutoScalingGroupName, Value: !Ref WebAsg}]
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 70
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  UnhealthyHostAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-unhealthy-targets"
+      AlarmDescription: At least one web target failed the ALB health check
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - {Name: LoadBalancer, Value: !GetAtt Alb.LoadBalancerFullName}
+        - {Name: TargetGroup, Value: !GetAtt WebTargetGroup.TargetGroupFullName}
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${ProjectName}"
+      DashboardBody: !Sub |
+        {"widgets": [
+          {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {"title": "ALB requests and target response time", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${Alb.LoadBalancerFullName}"],
+                        ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${Alb.LoadBalancerFullName}", {"stat": "Average", "yAxis": "right"}]]}},
+          {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {"title": "Auto Scaling: instances in service", "region": "${AWS::Region}", "stat": "Average", "period": 60,
+            "metrics": [["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "${WebAsg}"],
+                        ["AWS/AutoScaling", "GroupDesiredCapacity", "AutoScalingGroupName", "${WebAsg}"]]}},
+          {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {"title": "Web tier CPU (ASG average)", "region": "${AWS::Region}", "stat": "Average", "period": 60,
+            "metrics": [["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${WebAsg}"]]}},
+          {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {"title": "Healthy / unhealthy targets", "region": "${AWS::Region}", "stat": "Maximum", "period": 60,
+            "metrics": [["AWS/ApplicationELB", "HealthyHostCount", "LoadBalancer", "${Alb.LoadBalancerFullName}", "TargetGroup", "${WebTargetGroup.TargetGroupFullName}"],
+                        ["AWS/ApplicationELB", "UnHealthyHostCount", "LoadBalancer", "${Alb.LoadBalancerFullName}", "TargetGroup", "${WebTargetGroup.TargetGroupFullName}"]]}},
+          {"type": "metric", "x": 0, "y": 12, "width": 12, "height": 6, "properties": {"title": "Application metrics (K8sLLM)", "region": "${AWS::Region}", "stat": "Average", "period": 60,
+            "metrics": [["K8sLLM", "GenerateLatency"], ["K8sLLM", "ValidateLatency"], ["K8sLLM", "RepairRounds", {"yAxis": "right"}]]}},
+          {"type": "metric", "x": 12, "y": 12, "width": 12, "height": 6, "properties": {"title": "Experiment runner CPU", "region": "${AWS::Region}", "stat": "Average", "period": 60,
+            "metrics": [["AWS/EC2", "CPUUtilization", "InstanceId", "${RunnerInstance}"]]}},
+          {"type": "log", "x": 0, "y": 18, "width": 24, "height": 6, "properties": {"title": "Recent application log events", "region": "${AWS::Region}", "view": "table",
+            "query": "SOURCE '/k8sllm/app' | fields @timestamp, host, event, config, latency_s | filter ispresent(event) | sort @timestamp desc | limit 20"}}
+        ]}
+
+Outputs:
+  BucketName: {Value: !Ref DataBucket}
+  AlbDnsName: {Value: !GetAtt Alb.DNSName, Description: "Base URL: http://<this value>/health"}
+  RunnerInstanceId: {Value: !Ref RunnerInstance, Description: "aws ssm start-session --target <this value>"}
+  AsgName: {Value: !Ref WebAsg}
+  DashboardName: {Value: !Ref Dashboard}
+  VpcId: {Value: !Ref Vpc}

@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 1030" width="1520" height="1030" font-family="Arial, Helvetica, sans-serif">
+<rect width="1520" height="1030" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#545B64"/></marker></defs>
+<rect x="150" y="20" width="1340" height="990" fill="none" stroke="#232F3E" stroke-width="1.5"/>
+<text x="162" y="38" font-size="13" fill="#232F3E" text-anchor="start">AWS Cloud</text>
+<rect x="170" y="60" width="1300" height="930" fill="none" stroke="#147EBA" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="182" y="78" font-size="13" fill="#147EBA" text-anchor="start">Region: eu-north-1</text>
+<rect x="190" y="100" width="920" height="770" fill="none" stroke="#248814" stroke-width="1.5"/>
+<text x="202" y="118" font-size="13" fill="#248814" text-anchor="start">VPC  10.0.0.0/16</text>
+<rect x="210" y="140" width="360" height="710" fill="none" stroke="#147EBA" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="390.0" y="158" font-size="13" fill="#147EBA" text-anchor="middle">Availability Zone A</text>
+<rect x="730" y="140" width="360" height="710" fill="none" stroke="#147EBA" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="910.0" y="158" font-size="13" fill="#147EBA" text-anchor="middle">Availability Zone B</text>
+<rect x="225" y="180" width="330" height="150" fill="#E9F3E6" stroke="#248814" stroke-width="1.5"/>
+<text x="237" y="198" font-size="13" fill="#248814" text-anchor="start">Public subnet 1: 10.0.0.0/24</text>
+<rect x="745" y="180" width="330" height="150" fill="#E9F3E6" stroke="#248814" stroke-width="1.5"/>
+<text x="757" y="198" font-size="13" fill="#248814" text-anchor="start">Public subnet 2: 10.0.2.0/24</text>
+<rect x="225" y="380" width="330" height="440" fill="#E6F2F8" stroke="#147EBA" stroke-width="1.5"/>
+<text x="237" y="398" font-size="13" fill="#147EBA" text-anchor="start">Private subnet 1: 10.0.1.0/24</text>
+<rect x="745" y="380" width="330" height="440" fill="#E6F2F8" stroke="#147EBA" stroke-width="1.5"/>
+<text x="757" y="398" font-size="13" fill="#147EBA" text-anchor="start">Private subnet 2: 10.0.3.0/24</text>
+<rect x="240" y="430" width="820" height="170" fill="none" stroke="#D86613" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="650.0" y="448" font-size="13" fill="#D86613" text-anchor="middle">Auto Scaling group (min 2, max 4) - launch template</text>
+<rect x="590" y="168" width="130" height="150" fill="none" stroke="#DD3522" stroke-width="1.5"/>
+<text x="655.0" y="186" font-size="10" fill="#DD3522" text-anchor="middle">SG: ALB</text>
+<rect x="255" y="465" width="270" height="120" fill="none" stroke="#DD3522" stroke-width="1.5"/>
+<text x="390.0" y="483" font-size="10" fill="#DD3522" text-anchor="middle">SG: web (8000 from ALB only)</text>
+<rect x="775" y="465" width="270" height="120" fill="none" stroke="#DD3522" stroke-width="1.5"/>
+<text x="910.0" y="483" font-size="10" fill="#DD3522" text-anchor="middle">SG: web (8000 from ALB only)</text>
+<rect x="255" y="640" width="270" height="150" fill="none" stroke="#DD3522" stroke-width="1.5"/>
+<text x="390.0" y="658" font-size="10" fill="#DD3522" text-anchor="middle">SG: runner (no inbound)</text>
+<rect x="40" y="200" width="56" height="56" rx="6" fill="#232F3E"/>
+<text x="68" y="234" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">USR</text>
+<text x="68" y="272" font-size="11" fill="#232F3E" text-anchor="middle">Users / graders</text>
+<text x="68" y="285" font-size="11" fill="#232F3E" text-anchor="middle">(HTTP :80)</text>
+<rect x="40" y="650" width="56" height="56" rx="6" fill="#232F3E"/>
+<text x="68" y="684" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">USR</text>
+<text x="68" y="629" font-size="11" fill="#232F3E" text-anchor="middle">Team members</text>
+<text x="68" y="642" font-size="11" fill="#232F3E" text-anchor="middle">(IAM users + MFA)</text>
+<rect x="640" y="72" width="56" height="56" rx="6" fill="#8C4FFF"/>
+<text x="668" y="106" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">IGW</text>
+<text x="668" y="64" font-size="11" fill="#232F3E" text-anchor="middle">Internet gateway</text>
+<rect x="270" y="225" width="56" height="56" rx="6" fill="#8C4FFF"/>
+<text x="298" y="259" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">NAT</text>
+<text x="336" y="250.5" font-size="11" fill="#232F3E">NAT gateway</text>
+<text x="336" y="263.5" font-size="11" fill="#232F3E">(+ Elastic IP)</text>
+<rect x="627" y="200" width="56" height="56" rx="6" fill="#8C4FFF"/>
+<text x="655" y="234" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">ALB</text>
+<text x="655" y="272" font-size="11" fill="#232F3E" text-anchor="middle">Application</text>
+<text x="655" y="285" font-size="11" fill="#232F3E" text-anchor="middle">Load Balancer</text>
+<rect x="300" y="485" width="56" height="56" rx="6" fill="#ED7100"/>
+<text x="328" y="519" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">EC2</text>
+<text x="328" y="557" font-size="11" fill="#232F3E" text-anchor="middle">Web instance</text>
+<text x="328" y="570" font-size="11" fill="#232F3E" text-anchor="middle">t3.medium, EBS 20 GiB</text>
+<rect x="820" y="485" width="56" height="56" rx="6" fill="#ED7100"/>
+<text x="848" y="519" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">EC2</text>
+<text x="848" y="557" font-size="11" fill="#232F3E" text-anchor="middle">Web instance</text>
+<text x="848" y="570" font-size="11" fill="#232F3E" text-anchor="middle">t3.medium, EBS 20 GiB</text>
+<rect x="300" y="660" width="56" height="56" rx="6" fill="#ED7100"/>
+<text x="328" y="694" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">EC2</text>
+<text x="328" y="732" font-size="11" fill="#232F3E" text-anchor="middle">Experiment runner</text>
+<text x="328" y="745" font-size="11" fill="#232F3E" text-anchor="middle">m5.2xlarge, EBS 100 GiB</text>
+<text x="328" y="758" font-size="11" fill="#232F3E" text-anchor="middle">Docker + 4x kind</text>
+<rect x="1082" y="660" width="56" height="56" rx="6" fill="#8C4FFF"/>
+<text x="1110" y="694" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">VPCE</text>
+<text x="1110" y="732" font-size="11" fill="#232F3E" text-anchor="middle">S3 gateway</text>
+<text x="1110" y="745" font-size="11" fill="#232F3E" text-anchor="middle">endpoint</text>
+<rect x="1180" y="130" width="56" height="56" rx="6" fill="#01A88D"/>
+<text x="1208" y="164" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">BDK</text>
+<text x="1208" y="202" font-size="11" fill="#232F3E" text-anchor="middle">Amazon Bedrock</text>
+<text x="1208" y="215" font-size="11" fill="#232F3E" text-anchor="middle">Converse + Titan embeddings</text>
+<rect x="1180" y="300" width="56" height="56" rx="6" fill="#7AA116"/>
+<text x="1208" y="334" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">S3</text>
+<text x="1208" y="372" font-size="11" fill="#232F3E" text-anchor="middle">Amazon S3</text>
+<text x="1208" y="385" font-size="11" fill="#232F3E" text-anchor="middle">raw/processed/results</text>
+<text x="1208" y="398" font-size="11" fill="#232F3E" text-anchor="middle">BPA+versioning+SSE</text>
+<rect x="1360" y="300" width="56" height="56" rx="6" fill="#ED7100"/>
+<text x="1388" y="334" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">λ</text>
+<text x="1388" y="372" font-size="11" fill="#232F3E" text-anchor="middle">Lambda</text>
+<text x="1388" y="385" font-size="11" fill="#232F3E" text-anchor="middle">summarize-results</text>
+<rect x="1180" y="485" width="56" height="56" rx="6" fill="#E7157B"/>
+<text x="1208" y="519" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">CW</text>
+<text x="1208" y="557" font-size="11" fill="#232F3E" text-anchor="middle">CloudWatch</text>
+<text x="1208" y="570" font-size="11" fill="#232F3E" text-anchor="middle">Logs, dashboard,</text>
+<text x="1208" y="583" font-size="11" fill="#232F3E" text-anchor="middle">alarms, metrics</text>
+<rect x="1360" y="485" width="56" height="56" rx="6" fill="#E7157B"/>
+<text x="1388" y="519" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">SNS</text>
+<text x="1388" y="557" font-size="11" fill="#232F3E" text-anchor="middle">SNS</text>
+<text x="1388" y="570" font-size="11" fill="#232F3E" text-anchor="middle">alarm topic</text>
+<rect x="1180" y="670" width="56" height="56" rx="6" fill="#DD344C"/>
+<text x="1208" y="704" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">IAM</text>
+<text x="1208" y="742" font-size="11" fill="#232F3E" text-anchor="middle">IAM roles / instance</text>
+<text x="1208" y="755" font-size="11" fill="#232F3E" text-anchor="middle">profiles (web, runner,</text>
+<text x="1208" y="768" font-size="11" fill="#232F3E" text-anchor="middle">lambda) - no access keys</text>
+<rect x="330" y="895" width="56" height="56" rx="6" fill="#E7157B"/>
+<text x="358" y="929" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">SSM</text>
+<text x="396" y="920.5" font-size="11" fill="#232F3E">Systems Manager</text>
+<text x="396" y="933.5" font-size="11" fill="#232F3E">Session Manager</text>
+<text x="1180" y="832" font-size="10" fill="#545B64">Web tier + runner call S3, Bedrock and CloudWatch with</text>
+<text x="1180" y="848" font-size="10" fill="#545B64">instance-profile roles. S3 goes through the gateway endpoint;</text>
+<text x="1180" y="864" font-size="10" fill="#545B64">Bedrock goes through the NAT gateway. SSH is not opened.</text>
+<polyline points="68,200 68,122 640,122" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="318" y="113" width="72" height="16" fill="#fff"/>
+<text x="354" y="125" font-size="10" fill="#232F3E" text-anchor="middle">1  HTTP :80</text>
+<polyline points="668,128 668,200" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="661" y="155" width="14" height="16" fill="#fff"/>
+<text x="668" y="167" font-size="10" fill="#232F3E" text-anchor="middle">2</text>
+<polyline points="655,318 655,525 525,525" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="628" y="412" width="54" height="16" fill="#fff"/>
+<text x="655" y="424" font-size="10" fill="#232F3E" text-anchor="middle">3  :8000</text>
+<polyline points="655,525 775,525" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<polyline points="255,380 255,253 270,253" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="196" y="308" width="118" height="16" fill="#fff"/>
+<text x="255" y="320" font-size="10" fill="#232F3E" text-anchor="middle">4  0.0.0.0/0 to NAT</text>
+<polyline points="696,114 1140,114 1140,158 1180,158" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="804" y="105" width="228" height="16" fill="#fff"/>
+<text x="918" y="117" font-size="10" fill="#232F3E" text-anchor="middle">5  HTTPS egress (NAT + IGW) to Bedrock</text>
+<polyline points="356,688 1082,688" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="657" y="679" width="124" height="16" fill="#fff"/>
+<text x="719" y="691" font-size="10" fill="#232F3E" text-anchor="middle">6  S3 (private path)</text>
+<polyline points="1138,688 1146,688 1146,328 1180,328" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1139" y="499" width="14" height="16" fill="#fff"/>
+<text x="1146" y="511" font-size="10" fill="#232F3E" text-anchor="middle">7</text>
+<polyline points="1236,328 1360,328" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1262" y="319" width="72" height="16" fill="#fff"/>
+<text x="1298" y="331" font-size="10" fill="#232F3E" text-anchor="middle">8  S3 event</text>
+<polyline points="1045,513 1180,513" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1059" y="504" width="107" height="16" fill="#fff"/>
+<text x="1112" y="516" font-size="10" fill="#232F3E" text-anchor="middle">9  logs + metrics</text>
+<polyline points="1236,513 1360,513" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1268" y="504" width="60" height="16" fill="#fff"/>
+<text x="1298" y="516" font-size="10" fill="#232F3E" text-anchor="middle">10  alarm</text>
+<polyline points="68,706 68,923 330,923" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="152" y="914" width="95" height="16" fill="#fff"/>
+<text x="199" y="926" font-size="10" fill="#232F3E" text-anchor="middle">11  SSM session</text>
+<polyline points="358,895 358,790" fill="none" stroke="#545B64" stroke-width="2" marker-end="url(#a)"/>
+<rect x="348" y="834" width="20" height="16" fill="#fff"/>
+<text x="358" y="846" font-size="10" fill="#232F3E" text-anchor="middle">12</text>
+</svg>
