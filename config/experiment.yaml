@@ -42,7 +42,7 @@ loop:
   max_iterations: 3     # maximum repair rounds after the first attempt
 
 evaluation:
-  clusters: 4           # parallel kind clusters on the runner instance
+  clusters: 2           # parallel kind clusters (4 on m5.2xlarge, 2 on a small free-tier runner)
   unit_test_timeout_s: 180
   repeats: 1            # use 3 for mean +/- std if time and budget allow
 

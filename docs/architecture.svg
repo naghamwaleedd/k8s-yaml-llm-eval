@@ -51,16 +51,16 @@
 <rect x="300" y="485" width="56" height="56" rx="6" fill="#ED7100"/>
 <text x="328" y="519" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">EC2</text>
 <text x="328" y="557" font-size="11" fill="#232F3E" text-anchor="middle">Web instance</text>
-<text x="328" y="570" font-size="11" fill="#232F3E" text-anchor="middle">t3.medium, EBS 20 GiB</text>
+<text x="328" y="570" font-size="11" fill="#232F3E" text-anchor="middle">t3.small, EBS 20 GiB</text>
 <rect x="820" y="485" width="56" height="56" rx="6" fill="#ED7100"/>
 <text x="848" y="519" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">EC2</text>
 <text x="848" y="557" font-size="11" fill="#232F3E" text-anchor="middle">Web instance</text>
-<text x="848" y="570" font-size="11" fill="#232F3E" text-anchor="middle">t3.medium, EBS 20 GiB</text>
+<text x="848" y="570" font-size="11" fill="#232F3E" text-anchor="middle">t3.small, EBS 20 GiB</text>
 <rect x="300" y="660" width="56" height="56" rx="6" fill="#ED7100"/>
 <text x="328" y="694" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">EC2</text>
 <text x="328" y="732" font-size="11" fill="#232F3E" text-anchor="middle">Experiment runner</text>
-<text x="328" y="745" font-size="11" fill="#232F3E" text-anchor="middle">m5.2xlarge, EBS 100 GiB</text>
-<text x="328" y="758" font-size="11" fill="#232F3E" text-anchor="middle">Docker + 4x kind</text>
+<text x="328" y="745" font-size="11" fill="#232F3E" text-anchor="middle">m7i-flex.large, EBS 30 GiB</text>
+<text x="328" y="758" font-size="11" fill="#232F3E" text-anchor="middle">Docker + 2x kind</text>
 <rect x="1082" y="660" width="56" height="56" rx="6" fill="#8C4FFF"/>
 <text x="1110" y="694" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">VPCE</text>
 <text x="1110" y="732" font-size="11" fill="#232F3E" text-anchor="middle">S3 gateway</text>

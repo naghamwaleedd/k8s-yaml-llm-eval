@@ -13,6 +13,11 @@ PARAMS=()
 [[ -n "$EMAIL" ]] && PARAMS+=("AlarmEmail=$EMAIL")
 [[ -n "${KEY_NAME:-}" ]] && PARAMS+=("KeyName=$KEY_NAME")
 [[ -n "${ALLOWED_HTTP_CIDR:-}" ]] && PARAMS+=("AllowedHttpCidr=$ALLOWED_HTTP_CIDR")
+# Free-plan accounts only allow free-tier instance types; override sizes with env vars, e.g.
+#   RUNNER_TYPE=m7i-flex.large WEB_TYPE=t3.small RUNNER_VOLUME_GIB=30 ./scripts/deploy.sh ...
+[[ -n "${RUNNER_TYPE:-}" ]] && PARAMS+=("RunnerInstanceType=$RUNNER_TYPE")
+[[ -n "${WEB_TYPE:-}" ]] && PARAMS+=("WebInstanceType=$WEB_TYPE")
+[[ -n "${RUNNER_VOLUME_GIB:-}" ]] && PARAMS+=("RunnerVolumeGiB=$RUNNER_VOLUME_GIB")
 
 echo ">> deploying CloudFormation stack $STACK in $REGION"
 aws cloudformation deploy --region "$REGION" --stack-name "$STACK" \
