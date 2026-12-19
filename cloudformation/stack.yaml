@@ -16,14 +16,14 @@ Parameters:
     Description: Amazon Linux 2023 (resolved at deploy time)
   WebInstanceType:
     Type: String
-    Default: t3.medium
+    Default: t3.small
   RunnerInstanceType:
     Type: String
-    Default: m5.2xlarge
-    Description: 8 vCPU / 32 GiB - runs 4 kind clusters in parallel
+    Default: m7i-flex.large
+    Description: 2 vCPU / 8 GiB (free-tier eligible) - runs 2 kind clusters in parallel; use m5.2xlarge and 4 clusters on a paid account
   RunnerVolumeGiB:
     Type: Number
-    Default: 100
+    Default: 30
   KeyName:
     Type: String
     Default: ""
